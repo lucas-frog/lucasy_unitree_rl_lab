@@ -34,4 +34,5 @@ FSM:
     ]
   Velocity:
     # policy_dir: config/policy/velocity
-    policy_dir: ../../../logs/rsl_rl/unitree_g1_29dof_velocity
+    # policy_dir: ../../../logs/rsl_rl/unitree_g1_29dof_velocity/2025-12-14_14-11-16
+    policy_dir: ../../../logs/rsl_rl/g1_amp/2025-12-23_01-48-04

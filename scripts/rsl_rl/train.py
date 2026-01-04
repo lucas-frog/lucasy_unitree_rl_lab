@@ -73,6 +73,7 @@ import inspect
 import os
 import shutil
 import torch
+import pickle
 from datetime import datetime
 
 from rsl_rl.runners import OnPolicyRunner  # TODO: Consider printing the experiment name in the terminal.
@@ -86,7 +87,7 @@ from isaaclab.envs import (
     multi_agent_to_single_agent,
 )
 from isaaclab.utils.dict import print_dict
-from isaaclab.utils.io import dump_pickle, dump_yaml
+from isaaclab.utils.io import dump_yaml
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlVecEnvWrapper
 from isaaclab_tasks.utils import get_checkpoint_path
 from isaaclab_tasks.utils.hydra import hydra_task_config
@@ -99,6 +100,9 @@ torch.backends.cudnn.allow_tf32 = True
 torch.backends.cudnn.deterministic = False
 torch.backends.cudnn.benchmark = False
 
+def dump_pickle(fpath, obj):
+    with open(fpath, "wb") as f:
+        pickle.dump(obj, f) 
 
 @hydra_task_config(args_cli.task, "rsl_rl_cfg_entry_point")
 def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agent_cfg: RslRlOnPolicyRunnerCfg):
@@ -109,6 +113,28 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     agent_cfg.max_iterations = (
         args_cli.max_iterations if args_cli.max_iterations is not None else agent_cfg.max_iterations
     )
+    # steps_per_env = agent_cfg.num_steps_per_env
+
+    # total_steps = agent_cfg.max_iterations * steps_per_env
+    # print(f"[INFO] Dynamic Curriculum: Total training steps set to {total_steps}")
+
+    # # if hasattr(env_cfg.curriculum, "push_robot_difficulty"):
+    # #     env_cfg.curriculum.push_robot_difficulty.params["num_steps"] = total_steps
+
+    # # 动态修改所有方向的步数
+    # if hasattr(env_cfg.curriculum, "push_front_difficulty"):
+    #     env_cfg.curriculum.push_front_difficulty.params["num_steps"] = total_steps
+
+    # if hasattr(env_cfg.curriculum, "push_back_difficulty"):
+    #     # 你甚至可以在这里硬编码比例，比如后退推力总是学得慢一点
+    #     env_cfg.curriculum.push_back_difficulty.params["num_steps"] = total_steps * 1.2
+        
+    # if hasattr(env_cfg.curriculum, "joint_noise_difficulty"):
+    #     # 你可以设置不同的进度，比如让关节噪声在训练一半时就达到最大难度
+    #     env_cfg.curriculum.joint_noise_difficulty.params["num_steps"] = total_steps # 或者 total_steps / 2
+        
+    # if hasattr(env_cfg.curriculum, "external_force_difficulty"):
+    #     env_cfg.curriculum.external_force_difficulty.params["num_steps"] = total_steps
 
     # set the environment seed
     # note: certain randomizations occur in the environment initialization so we set the seed here
