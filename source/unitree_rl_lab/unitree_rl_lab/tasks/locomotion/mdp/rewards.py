@@ -206,6 +206,69 @@ Other rewards.
 """
 
 
+def airborne_orientation_penalty(
+    env: ManagerBasedRLEnv,
+    sensor_cfg: SceneEntityCfg,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """Penalize non-upright orientation when the robot is fully airborne (no foot contact).
+
+    When both feet are off the ground, penalize the xy-components of projected gravity
+    to encourage the robot to keep its torso upright during flight.
+    """
+    contact_sensor: ContactSensor = env.scene.sensors[sensor_cfg.name]
+    asset: RigidObject = env.scene[asset_cfg.name]
+
+    # Check if ALL feet are off the ground (fully airborne)
+    is_contact = contact_sensor.data.current_contact_time[:, sensor_cfg.body_ids] > 0
+    is_airborne = ~is_contact.any(dim=1)  # True when no foot has contact
+
+    orientation_error = torch.sum(torch.square(asset.data.projected_gravity_b[:, :2]), dim=1)
+    return orientation_error * is_airborne.float()
+
+
+def airborne_angular_velocity_penalty(
+    env: ManagerBasedRLEnv,
+    sensor_cfg: SceneEntityCfg,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """Penalize angular velocity when the robot is fully airborne.
+
+    Prevents the robot from spinning out of control during flight by penalizing
+    angular velocity around all axes.
+    """
+    contact_sensor: ContactSensor = env.scene.sensors[sensor_cfg.name]
+    asset: RigidObject = env.scene[asset_cfg.name]
+
+    is_contact = contact_sensor.data.current_contact_time[:, sensor_cfg.body_ids] > 0
+    is_airborne = ~is_contact.any(dim=1)
+
+    ang_vel_penalty = torch.sum(torch.square(asset.data.root_ang_vel_b), dim=1)
+    return ang_vel_penalty * is_airborne.float()
+
+
+def airborne_joint_default_penalty(
+    env: ManagerBasedRLEnv,
+    sensor_cfg: SceneEntityCfg,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """Penalize joint positions deviating from default when the robot is fully airborne.
+
+    Encourages the robot to hold a stable default posture during flight,
+    preventing limbs from flailing.
+    """
+    contact_sensor: ContactSensor = env.scene.sensors[sensor_cfg.name]
+    asset: Articulation = env.scene[asset_cfg.name]
+
+    is_contact = contact_sensor.data.current_contact_time[:, sensor_cfg.body_ids] > 0
+    is_airborne = ~is_contact.any(dim=1)
+
+    joint_deviation = torch.sum(
+        torch.square(asset.data.joint_pos - asset.data.default_joint_pos), dim=1
+    )
+    return joint_deviation * is_airborne.float()
+
+
 def joint_mirror(env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg, mirror_joints: list[list[str]]) -> torch.Tensor:
     # extract the used quantities (to enable type-hinting)
     asset: Articulation = env.scene[asset_cfg.name]
@@ -224,3 +287,50 @@ def joint_mirror(env: ManagerBasedRLEnv, asset_cfg: SceneEntityCfg, mirror_joint
         )
     reward *= 1 / len(mirror_joints) if len(mirror_joints) > 0 else 0
     return reward
+
+
+def _is_command_transition_phase(env: ManagerBasedRLEnv, command_name: str, ramp_margin: float = 1e-3) -> torch.Tensor:
+    """Return mask for envs where velocity command is currently ramping between two targets."""
+    # 只在命令 ramp 过渡窗口内激活相关惩罚，避免影响稳态巡航。
+    command_term = env.command_manager.get_term(command_name)
+    if hasattr(command_term, "ramp_elapsed") and hasattr(command_term.cfg, "ramp_duration"):
+        return command_term.ramp_elapsed < (command_term.cfg.ramp_duration - ramp_margin)
+    return torch.zeros(env.num_envs, device=env.device, dtype=torch.bool)
+
+
+def transition_base_stability_penalty(
+    env: ManagerBasedRLEnv,
+    command_name: str = "base_velocity",
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """Penalize body wobble only during command transition phases."""
+    # 急停/变向时容易出现躯干横摆和俯仰振荡，这里只在过渡期约束这种不稳定。
+    asset: RigidObject = env.scene[asset_cfg.name]
+    is_transition = _is_command_transition_phase(env, command_name)
+
+    # During speed changes, suppress roll/pitch angular motion and torso tilt.
+    ang_vel_xy = torch.sum(torch.square(asset.data.root_ang_vel_b[:, :2]), dim=1)
+    tilt_xy = torch.sum(torch.square(asset.data.projected_gravity_b[:, :2]), dim=1)
+    return (ang_vel_xy + 0.5 * tilt_xy) * is_transition.float()
+
+
+def transition_velocity_direction_penalty(
+    env: ManagerBasedRLEnv,
+    command_name: str = "base_velocity",
+    min_cmd_speed: float = 0.1,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """Penalize wrong-sign x velocity and large tracking error during transition phases."""
+    # 目标：减少“命令已反向但机体惯性仍朝反方向冲”的过冲问题。
+    asset: RigidObject = env.scene[asset_cfg.name]
+    cmd = env.command_manager.get_command(command_name)
+    is_transition = _is_command_transition_phase(env, command_name)
+
+    cmd_x = cmd[:, 0]
+    vel_x = asset.data.root_lin_vel_b[:, 0]
+    active = is_transition & (torch.abs(cmd_x) > min_cmd_speed)
+
+    # Positive only when robot is still moving in the opposite x direction than commanded.
+    opposite_motion = torch.relu(-(cmd_x * vel_x)) / (torch.abs(cmd_x) + 1e-3)
+    tracking_err = torch.abs(cmd_x - vel_x)
+    return (opposite_motion + 0.25 * tracking_err) * active.float()
