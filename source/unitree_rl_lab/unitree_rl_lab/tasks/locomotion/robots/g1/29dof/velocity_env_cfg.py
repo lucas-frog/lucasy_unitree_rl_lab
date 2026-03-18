@@ -181,7 +181,7 @@ class ActionsCfg:
     """Action specifications for the MDP."""
 
     JointPositionAction = mdp.JointPositionActionCfg(
-        asset_name="robot", joint_names=[".*"], scale=0.25, use_default_offset=True
+        asset_name="robot", joint_names=[".*"], scale=0.01, use_default_offset=True
     )
 
 
@@ -209,6 +209,24 @@ class ObservationsCfg:
 
     # observation groups
     policy: PolicyCfg = PolicyCfg()
+
+    @configclass
+    class TeacherCfg(ObsGroup):
+        """Observations for teacher policy (matches PPO training obs without noise)."""
+
+        base_ang_vel = ObsTerm(func=mdp.base_ang_vel, scale=0.2)
+        projected_gravity = ObsTerm(func=mdp.projected_gravity)
+        velocity_commands = ObsTerm(func=mdp.generated_commands, params={"command_name": "base_velocity"})
+        joint_pos_rel = ObsTerm(func=mdp.joint_pos_rel)
+        joint_vel_rel = ObsTerm(func=mdp.joint_vel_rel, scale=0.05)
+        last_action = ObsTerm(func=mdp.last_action)
+
+        def __post_init__(self):
+            self.history_length = 5
+            self.enable_corruption = False
+            self.concatenate_terms = True
+
+    teacher: TeacherCfg = TeacherCfg()
 
     @configclass
     class CriticCfg(ObsGroup):
@@ -336,7 +354,6 @@ class RewardsCfg:
         },
     )
 
-
 @configclass
 class TerminationsCfg:
     """Termination terms for the MDP."""
@@ -369,6 +386,7 @@ class RobotEnvCfg(ManagerBasedRLEnvCfg):
     terminations: TerminationsCfg = TerminationsCfg()
     events: EventCfg = EventCfg()
     curriculum: CurriculumCfg = CurriculumCfg()
+    getup_curriculum = False
 
     def __post_init__(self):
         """Post initialization."""

@@ -88,72 +88,221 @@ class RobotSceneCfg(InteractiveSceneCfg):
 class EventCfg:
     """Configuration for events."""
 
-    # startup
-    physics_material = EventTerm(
-        func=mdp.randomize_rigid_body_material,
-        mode="startup",
+    # 启动时事件 / Startup events
+    add_base_mass = EventTerm(
+        func=mdp.randomize_rigid_body_mass,     # 随机化刚体质量函数 / Randomize rigid body mass function
+        mode="startup",                         # 启动模式 / Startup mode
         params={
-            "asset_cfg": SceneEntityCfg("robot", body_names=".*"),
-            "static_friction_range": (0.3, 1.0),
-            "dynamic_friction_range": (0.3, 1.0),
-            "restitution_range": (0.0, 0.0),
-            "num_buckets": 64,
+            "asset_cfg": SceneEntityCfg("robot", body_names="pelvis"),  # 目标：机器人基座 / Target: robot base
+            "mass_distribution_params": (-1.0, 3.0),  # 质量分布参数 [kg] / Mass distribution parameters [kg]
+            "operation": "add",                 # 操作类型：添加 / Operation type: add
         },
+        is_global_time=False,                   # 不使用全局时间 / Don't use global time
+        min_step_count_between_reset=0,         # 重置间最小步数 / Min steps between resets
     )
 
     add_base_mass = EventTerm(
-        func=mdp.randomize_rigid_body_mass,
+        func=mdp.randomize_rigid_body_mass,     # 随机化刚体质量函数 / Randomize rigid body mass function
+        mode="startup",                         # 启动模式 / Startup mode
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names="torso_link"),  # 目标：机器人基座 / Target: robot base
+            "mass_distribution_params": (-1.0, 3.0),  # 质量分布参数 [kg] / Mass distribution parameters [kg]
+            "operation": "add",                 # 操作类型：添加 / Operation type: add
+        },
+        is_global_time=False,                   # 不使用全局时间 / Don't use global time
+        min_step_count_between_reset=0,         # 重置间最小步数 / Min steps between resets
+    )
+
+    add_link_mass = EventTerm(
+        func=mdp.randomize_rigid_body_mass,     # 随机化连杆质量 / Randomize link mass
         mode="startup",
         params={
-            "asset_cfg": SceneEntityCfg("robot", body_names="torso_link"),
-            "mass_distribution_params": (-1.0, 3.0),
+            "asset_cfg": SceneEntityCfg("robot", body_names="(left|right)_.*"),  # 所有左右连杆 / All left-right links
+            "mass_distribution_params": (1.0, 1.0),  # 质量缩放范围 / Mass scaling range
+            "operation": "scale",               # 操作类型：缩放 / Operation type: scale
+        },
+        is_global_time=False,
+        min_step_count_between_reset=0,
+    )
+
+    radomize_rigid_body_mass_inertia = EventTerm(
+        func=mdp.randomize_rigid_body_mass_inertia,  # 随机化质量和惯量 / Randomize mass and inertia
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot"),
+            "mass_inertia_distribution_params": (0.8, 1.2),  # 质量惯量分布 / Mass inertia distribution
+            "operation": "scale",
+        },
+    )
+
+    robot_physics_material = EventTerm(
+        func=mdp.randomize_rigid_body_material,     # 随机化物理材质 / Randomize physics material
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names=".*"),
+            "static_friction_range": (0.4, 1.2),   # 静摩擦系数范围 / Static friction range
+            "dynamic_friction_range": (0.7, 0.9),  # 动摩擦系数范围 / Dynamic friction range
+            "restitution_range": (0.0, 1.0),       # 恢复系数范围 / Restitution range
+            "num_buckets": 48,                      # 离散化桶数 / Discretization buckets
+        },
+        is_global_time=False,
+        min_step_count_between_reset=0,
+    )
+
+    robot_joint_stiffness_and_damping = EventTerm(
+        func=mdp.randomize_actuator_gains,          # 随机化执行器增益 / Randomize actuator gains
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", joint_names=".*"),
+            "stiffness_distribution_params": (32, 48),   # 刚度分布 / Stiffness distribution
+            "damping_distribution_params": (2.0, 3.0),   # 阻尼分布 / Damping distribution
+            "operation": "abs",                     # 取绝对值操作 / Absolute value operation
+            "distribution": "uniform",              # 均匀分布 / Uniform distribution
+        },
+        is_global_time=False,
+        min_step_count_between_reset=0,
+    )
+
+    robot_center_of_mass = EventTerm(
+        func=mdp.randomize_rigid_body_coms,         # 随机化重心位置 / Randomize center of mass
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot"),
+            # 重心偏移范围 (x, y, z) [m] / Center of mass offset range (x, y, z) [m]
+            "com_distribution_params": ((-0.075, 0.075), (-0.05, 0.06), (-0.05, 0.05)),
             "operation": "add",
+            "distribution": "uniform",
         },
     )
 
-    # reset
-    base_external_force_torque = EventTerm(
-        func=mdp.apply_external_force_torque,
-        mode="reset",
+    # 重置时事件 / Reset events
+    reset_robot_base = EventTerm(
+        func=mdp.reset_root_state_uniform,          # 均匀重置根状态 / Uniform reset root state
+        mode="reset",                               # 重置模式 / Reset mode
         params={
-            "asset_cfg": SceneEntityCfg("robot", body_names="torso_link"),
-            "force_range": (0.0, 0.0),
-            "torque_range": (-0.0, 0.0),
-        },
-    )
-
-    reset_base = EventTerm(
-        func=mdp.reset_root_state_uniform,
-        mode="reset",
-        params={
+            # 姿态范围 / Pose range
             "pose_range": {"x": (-0.5, 0.5), "y": (-0.5, 0.5), "yaw": (-3.14, 3.14)},
+            # 速度范围 / Velocity range
             "velocity_range": {
-                "x": (0.0, 0.0),
-                "y": (0.0, 0.0),
-                "z": (0.0, 0.0),
-                "roll": (0.0, 0.0),
-                "pitch": (0.0, 0.0),
-                "yaw": (0.0, 0.0),
+                "x": (-0.5, 0.5), "y": (-0.5, 0.5), "z": (-0.5, 0.5),
+                "roll": (-0.5, 0.5), "pitch": (-0.5, 0.5), "yaw": (-0.5, 0.5),
+            # "velocity_range": {
+            #     "x": (-0.0, 0.0), "y": (-0.0, 0.0), "z": (-0.0, 0.0),
+            #     "roll": (-0.0, 0.0), "pitch": (-0.0, 0.0), "yaw": (-0.0, 0.0),
             },
         },
+        is_global_time=False,
+        min_step_count_between_reset=0,
     )
 
     reset_robot_joints = EventTerm(
-        func=mdp.reset_joints_by_scale,
+        func=mdp.reset_joints_by_scale,             # 按比例重置关节 / Reset joints by scale
         mode="reset",
         params={
-            "position_range": (1.0, 1.0),
-            "velocity_range": (-1.0, 1.0),
+            "position_range": (0.8, 1.2),         # 位置扰动范围 / Position perturbation range
+            "velocity_range": (-0.5, 0.5),          # 速度范围 (重置为0) / Velocity range (reset to 0)
         },
+        is_global_time=False,
+        min_step_count_between_reset=0,
     )
 
-    # interval
+    # 间隔事件 / Interval events
     push_robot = EventTerm(
-        func=mdp.push_by_setting_velocity,
-        mode="interval",
-        interval_range_s=(5.0, 5.0),
-        params={"velocity_range": {"x": (-0.5, 0.5), "y": (-0.5, 0.5)}},
+        func=mdp.apply_external_force_torque_stochastic,  # 随机外力扰动 / Stochastic external force disturbance
+        mode="interval",                            # 间隔模式 / Interval mode
+        interval_range_s=(5.0, 10.0),               # 间隔时间范围 / Interval time range
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names="pelvis"),  # 目标：机器人基座 / Target: robot base
+            # 力的范围 [N] / Force range [N]
+            "force_range": {
+                "x": (-90.0, 90.0), "y": (-90.0, 90.0), "z": (-30.0, 30.0),
+            },
+            # 力矩范围 [N⋅m] / Torque range [N⋅m]
+            "torque_range": {"x": (-5.0, 5.0), "y": (-5.0, 5.0), "z": (-2.0, 2.0)},
+            "probability": 0.0,                   # 发生概率 / Occurrence probability
+        },
+        is_global_time=False,
+        min_step_count_between_reset=0,
     )
+
+    # # startup
+    # # 物理材质随机化
+    # physics_material = EventTerm(
+    #     func=mdp.randomize_rigid_body_material,
+    #     # 仿真环境启动/初始化时执行一次
+    #     mode="startup",
+    #     params={
+    #         "asset_cfg": SceneEntityCfg("robot", body_names=".*"),
+    #         # 静摩擦系数
+    #         "static_friction_range": (0.3, 1.0),
+    #         # 动摩擦系数
+    #         "dynamic_friction_range": (0.3, 1.0),
+    #         # 反弹系数
+    #         "restitution_range": (0.0, 0.0),
+    #         "num_buckets": 64,
+    #     },
+    # )
+
+    # # 躯干质量随机化
+    # add_base_mass = EventTerm(
+    #     func=mdp.randomize_rigid_body_mass,
+    #     mode="startup",
+    #     params={
+    #         "asset_cfg": SceneEntityCfg("robot", body_names="torso_link"),
+    #         "mass_distribution_params": (-1.0, 3.0),
+    #         "operation": "add",
+    #     },
+    # )
+
+    # reset
+    # # 外部扰动
+    # base_external_force_torque = EventTerm(
+    #     func=mdp.apply_external_force_torque,
+    #     # 仿真环境重置时执行一次
+    #     mode="reset",
+    #     params={
+    #         "asset_cfg": SceneEntityCfg("robot", body_names="torso_link"),
+    #         "force_range": (0.0, 0.0),
+    #         "torque_range": (-0.0, 0.0),
+    #     },
+    # )
+
+    # # 基座位置重置
+    # reset_base = EventTerm(
+    #     func=mdp.reset_root_state_uniform,
+    #     mode="reset",
+    #     params={
+    #         "pose_range": {"x": (-0.5, 0.5), "y": (-0.5, 0.5), "yaw": (-3.14, 3.14)},
+    #         "velocity_range": {
+    #             "x": (0.0, 0.0),
+    #             "y": (0.0, 0.0),
+    #             "z": (0.0, 0.0),
+    #             "roll": (0.0, 0.0),
+    #             "pitch": (0.0, 0.0),
+    #             "yaw": (0.0, 0.0),
+    #         },
+    #     },
+    # )
+
+    # # 关节位置重置
+    # reset_robot_joints = EventTerm(
+    #     func=mdp.reset_joints_by_scale,  # reset_joints_by_offset
+    #     mode="reset",
+    #     params={
+    #         "position_range": (1.0, 1.0),
+    #         "velocity_range": (-1.0, 1.0),
+    #     },
+    # )
+
+    # # interval
+    # # 周期性推力干扰
+    # push_robot = EventTerm(
+    #     func=mdp.push_by_setting_velocity,
+    #     # 周期性执行
+    #     mode="interval",
+    #     interval_range_s=(5.0, 5.0),
+    #     params={"velocity_range": {"x": (-0.5, 0.5), "y": (-0.5, 0.5)}},
+    # )
 
 
 @configclass
@@ -239,6 +388,7 @@ class ObservationsCfg:
 
         joint_pos = ObsTerm(func=mdp.joint_pos_rel)
         joint_vel = ObsTerm(func=mdp.joint_vel_rel)
+        projected_gravity = ObsTerm(func=mdp.projected_gravity, scale=1.0 / 9.81)
         # body_pos_b = ObsTerm(func=mdp.body_pos_b)
         # body_quat_b = ObsTerm(func=mdp.body_quat_b)
         # body_lin_vel_b = ObsTerm(func=mdp.base_lin_vel)
@@ -327,6 +477,15 @@ class RewardsCfg:
         params={"asset_cfg": SceneEntityCfg("robot", joint_names=[".*_hip_roll_joint", ".*_hip_yaw_joint"])},
     )
 
+    stand_still_penalty = RewTerm(
+        func=mdp.stand_still,  # stand_still_soft
+        weight=-0.5,
+        params={
+            "command_name": "base_velocity",
+            "asset_cfg": SceneEntityCfg("robot"),
+        },
+    )    
+
     # -- robot
     flat_orientation_l2 = RewTerm(func=mdp.flat_orientation_l2, weight=-5.0)
     base_height = RewTerm(func=mdp.base_height_l2, weight=-10, params={"target_height": 0.78})
@@ -336,9 +495,9 @@ class RewardsCfg:
         func=mdp.feet_gait,
         weight=0.5,
         params={
-            "period": 0.8,
+            "period": 1.5,
             "offset": [0.0, 0.5],
-            "threshold": 0.55,
+            "threshold": 0.45,
             "command_name": "base_velocity",
             "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*ankle_roll.*"),
         },
@@ -357,7 +516,7 @@ class RewardsCfg:
         params={
             "std": 0.05,
             "tanh_mult": 2.0,
-            "target_height": 0.1,
+            "target_height": 0.15,
             "asset_cfg": SceneEntityCfg("robot", body_names=".*ankle_roll.*"),
         },
     )
@@ -378,8 +537,9 @@ class TerminationsCfg:
     """Termination terms for the MDP."""
 
     time_out = DoneTerm(func=mdp.time_out, time_out=True)
-    base_height = DoneTerm(func=mdp.root_height_below_minimum, params={"minimum_height": 0.2})
-    bad_orientation = DoneTerm(func=mdp.bad_orientation, params={"limit_angle": 0.8})
+    base_height = DoneTerm(func=mdp.root_height_below_minimum, params={"minimum_height": 0.15})
+    # 放宽姿态限制，允许腾空时更大的倾斜角度 (0.8 rad ≈ 45° → 1.2 rad ≈ 69°)
+    bad_orientation = DoneTerm(func=mdp.bad_orientation, params={"limit_angle": 1.2})
 
 
 @configclass
@@ -405,6 +565,7 @@ class G1FlatEnvCfg(ManagerBasedRLEnvCfg):
     terminations: TerminationsCfg = TerminationsCfg()
     events: EventCfg = EventCfg()
     curriculum: CurriculumCfg = CurriculumCfg()
+    getup_curriculum = False
 
     def __post_init__(self):
         """Post initialization."""
@@ -440,7 +601,7 @@ class G1FlatEnvCfg(ManagerBasedRLEnvCfg):
 
         # Rewards
         # 1. 线速度追踪 (最重要，占 50%)
-        self.rewards.track_lin_vel_xy.weight = 1.0  # 原 1.0
+        self.rewards.track_lin_vel_xy.weight = 1.5  # 原 1.0
         # 2. 角速度追踪 (次重要，占 30%)
         self.rewards.track_ang_vel_z.weight = 0.5   # 原 0.5
         # 3. 辅助动作奖励 (占 20%)
@@ -451,17 +612,18 @@ class G1FlatEnvCfg(ManagerBasedRLEnvCfg):
         # 强迫 Agent 只有“动起来”并且“动得对”才有分，站着不动没分
         self.rewards.alive.weight = 0.15             # 原 0.15
         # 稳定性惩罚
-        self.rewards.flat_orientation_l2.weight = -5.0  # 原 -5.0 (防止乱晃)
-        self.rewards.base_height.weight = -10.0        # 原 -10.0 (防止蹲太低或跳太高)
+        self.rewards.flat_orientation_l2.weight = -7.0  # 原 -5.0 (防止乱晃)
+        self.rewards.base_height.weight = -8.0        # 原 -10.0 (防止蹲太低或跳太高)
         self.rewards.feet_slide.weight = -0.2           # 原 -0.2 (防止滑步，AMP 其实能自动学会这个)
         self.rewards.undesired_contacts.weight = -1.0   # 原 -1.0 (防止膝盖/手着地)
+        self.rewards.stand_still_penalty.weight = -1.0    # 原 -0.5 (防止站着乱动)
         # 能量与动作平滑惩罚 (保持微量)
-        self.rewards.action_rate.weight = -0.05        # 原 -0.05
-        self.rewards.joint_acc.weight = -2.5e-7         # 原 -2.5e-7 (加速度通常数值很大，权重需要给很小)
-        self.rewards.joint_vel.weight = -0.001             # 原 -0.001 (AMP 已经约束了速度，通常不需要额外惩罚)
-        self.rewards.energy.weight = -0.0        # 原 -2e-5 (AMP 已经约束了能量，通常不需要额外惩罚)
-        # 垂直速度惩罚 (防止跳跃)
-        self.rewards.base_linear_velocity.weight = -2.0 # 原 -2.0 (惩罚 z 轴速度)
+        self.rewards.action_rate.weight = -0.1        # 原 -0.05
+        self.rewards.joint_acc.weight = -1.5e-6         # 原 -2.5e-7 (加速度通常数值很大，权重需要给很小)
+        self.rewards.joint_vel.weight = -0.005             # 原 -0.001 (AMP 已经约束了速度，通常不需要额外惩罚)
+        self.rewards.energy.weight = -2e-5        # 原 -2e-5 (AMP 已经约束了能量，通常不需要额外惩罚)
+        # 垂直速度惩罚 (月球重力下适当降低，弹跳是正常的)
+        self.rewards.base_linear_velocity.weight = -1.0 # 原 -2.0 (降低 z 轴速度惩罚，月球重力下弹跳不可避免)
         self.rewards.base_angular_velocity.weight = -0.05 # 原 -0.05 (惩罚 xy 轴角速度)
         # 关节限制与偏差
         self.rewards.dof_pos_limits.weight = -5.0       # 原 -5.0
