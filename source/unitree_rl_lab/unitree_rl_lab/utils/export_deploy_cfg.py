@@ -80,8 +80,28 @@ def export_deploy_cfg(env: ManagerBasedRLEnv, log_dir):
             cfg["actions"][action_name]["joint_ids"] = action_term._joint_ids
 
     # --- observations ---
-    obs_names = env.observation_manager.active_terms["policy"]
-    obs_cfgs = env.observation_manager._group_obs_term_cfgs["policy"]
+    # Prefer student observations for distillation deployment. Fall back to
+    # policy, then to the first available group for compatibility.
+    active_terms = env.observation_manager.active_terms
+    group_obs_cfgs = env.observation_manager._group_obs_term_cfgs
+
+    deploy_obs_group = None
+    for candidate_group in ("student", "policy"):
+        if candidate_group in active_terms and candidate_group in group_obs_cfgs:
+            deploy_obs_group = candidate_group
+            break
+
+    if deploy_obs_group is None:
+        for group_name in active_terms.keys():
+            if group_name in group_obs_cfgs:
+                deploy_obs_group = group_name
+                break
+
+    if deploy_obs_group is None:
+        raise RuntimeError("No valid observation group found for deploy export.")
+
+    obs_names = active_terms[deploy_obs_group]
+    obs_cfgs = group_obs_cfgs[deploy_obs_group]
     obs_terms = zip(obs_names, obs_cfgs)
     cfg["observations"] = {}
     for obs_name, obs_cfg in obs_terms:

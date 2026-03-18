@@ -22,6 +22,9 @@ parser.add_argument("--video_length", type=int, default=200, help="Length of the
 parser.add_argument("--video_interval", type=int, default=2000, help="Interval between video recordings (in steps).")
 parser.add_argument("--num_envs", type=int, default=None, help="Number of environments to simulate.")
 parser.add_argument("--task", type=str, default=None, help="Name of the task.")
+parser.add_argument(
+    "--agent", type=str, default="rsl_rl_cfg_entry_point", help="Name of the RL agent configuration entry point."
+)
 parser.add_argument("--seed", type=int, default=None, help="Seed used for the environment")
 parser.add_argument("--max_iterations", type=int, default=None, help="RL Policy training iterations.")
 parser.add_argument(
@@ -76,7 +79,7 @@ import torch
 import pickle
 from datetime import datetime
 
-from rsl_rl.runners import OnPolicyRunner  # TODO: Consider printing the experiment name in the terminal.
+from rsl_rl.runners import OnPolicyRunner, AMPOnPolicyRunner, DistillationRunner
 
 import isaaclab_tasks  # noqa: F401
 from isaaclab.envs import (
@@ -88,7 +91,7 @@ from isaaclab.envs import (
 )
 from isaaclab.utils.dict import print_dict
 from isaaclab.utils.io import dump_yaml
-from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlVecEnvWrapper
+from isaaclab_rl.rsl_rl import RslRlBaseRunnerCfg, RslRlOnPolicyRunnerCfg, RslRlVecEnvWrapper
 from isaaclab_tasks.utils import get_checkpoint_path
 from isaaclab_tasks.utils.hydra import hydra_task_config
 
@@ -104,8 +107,8 @@ def dump_pickle(fpath, obj):
     with open(fpath, "wb") as f:
         pickle.dump(obj, f) 
 
-@hydra_task_config(args_cli.task, "rsl_rl_cfg_entry_point")
-def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agent_cfg: RslRlOnPolicyRunnerCfg):
+@hydra_task_config(args_cli.task, args_cli.agent)
+def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agent_cfg: RslRlBaseRunnerCfg):
     """Train with RSL-RL agent."""
     # override configurations with non-hydra CLI arguments
     agent_cfg = cli_args.update_rsl_rl_cfg(agent_cfg, args_cli)
@@ -113,28 +116,6 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     agent_cfg.max_iterations = (
         args_cli.max_iterations if args_cli.max_iterations is not None else agent_cfg.max_iterations
     )
-    # steps_per_env = agent_cfg.num_steps_per_env
-
-    # total_steps = agent_cfg.max_iterations * steps_per_env
-    # print(f"[INFO] Dynamic Curriculum: Total training steps set to {total_steps}")
-
-    # # if hasattr(env_cfg.curriculum, "push_robot_difficulty"):
-    # #     env_cfg.curriculum.push_robot_difficulty.params["num_steps"] = total_steps
-
-    # # 动态修改所有方向的步数
-    # if hasattr(env_cfg.curriculum, "push_front_difficulty"):
-    #     env_cfg.curriculum.push_front_difficulty.params["num_steps"] = total_steps
-
-    # if hasattr(env_cfg.curriculum, "push_back_difficulty"):
-    #     # 你甚至可以在这里硬编码比例，比如后退推力总是学得慢一点
-    #     env_cfg.curriculum.push_back_difficulty.params["num_steps"] = total_steps * 1.2
-        
-    # if hasattr(env_cfg.curriculum, "joint_noise_difficulty"):
-    #     # 你可以设置不同的进度，比如让关节噪声在训练一半时就达到最大难度
-    #     env_cfg.curriculum.joint_noise_difficulty.params["num_steps"] = total_steps # 或者 total_steps / 2
-        
-    # if hasattr(env_cfg.curriculum, "external_force_difficulty"):
-    #     env_cfg.curriculum.external_force_difficulty.params["num_steps"] = total_steps
 
     # set the environment seed
     # note: certain randomizations occur in the environment initialization so we set the seed here
@@ -172,7 +153,13 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
 
     # save resume path before creating a new log_dir
     if agent_cfg.resume or agent_cfg.algorithm.class_name == "Distillation":
-        resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
+        # For distillation, load teacher from a different experiment directory if specified
+        teacher_log_root = log_root_path
+        if agent_cfg.algorithm.class_name == "Distillation" and getattr(agent_cfg, "teacher_experiment_name", ""):
+            teacher_log_root = os.path.join("logs", "rsl_rl", agent_cfg.teacher_experiment_name)
+            teacher_log_root = os.path.abspath(teacher_log_root)
+            print(f"[INFO] Loading teacher from: {teacher_log_root}")
+        resume_path = get_checkpoint_path(teacher_log_root, agent_cfg.load_run, agent_cfg.load_checkpoint)
 
     # wrap for video recording
     if args_cli.video:
@@ -190,7 +177,17 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
 
     # create runner from rsl-rl
-    runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)
+    if agent_cfg.class_name == "DistillationRunner":
+        print(f"Distillation task: {args_cli.task}, using DistillationRunner")
+        runner = DistillationRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)
+    elif "AMP" in args_cli.task:
+        print(f"Detected AMP task: {args_cli.task}, using AMPOnPolicyRunner")
+        runner = AMPOnPolicyRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)
+    elif agent_cfg.class_name == "OnPolicyRunner":
+        print(f"Standard task: {args_cli.task}, using OnPolicyRunner")
+        runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)
+    else:
+        raise ValueError(f"Unsupported runner class: {agent_cfg.class_name}")
     # write git state to logs
     runner.add_git_repo_to_log(__file__)
     # load the checkpoint
