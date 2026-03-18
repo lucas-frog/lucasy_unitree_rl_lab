@@ -52,6 +52,14 @@ int main(int argc, char** argv)
             (int)FSMMode::FixStand
         )
     );
+
+    fsm->states.back()->registered_checks.emplace_back(
+        std::make_pair(
+            [&]() -> bool {return joy.LT.pressed && joy.A.on_pressed; },  // 使用 L2 + A
+            FSMMode::Velocity
+        )
+    );
+
     fsm->add(new State_FixStand(FSMMode::FixStand));
     fsm->states.back()->registered_checks.emplace_back(
         std::make_pair(
@@ -63,6 +71,7 @@ int main(int argc, char** argv)
 
     std::cout << "Press [L2 + Up] to enter FixStand mode.\n";
     std::cout << "And then press [R1 + X] to start controlling the robot.\n";
+    std::cout << "Press [L2 + A ] to Test Stand Up Policy (From Ground).\n";
 
     while (true)
     {
