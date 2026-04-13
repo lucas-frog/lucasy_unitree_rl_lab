@@ -746,6 +746,7 @@ class G1FlatMoonEnvCfg(ManagerBasedRLEnvCfg):
         self.sim.render_interval = self.decimation
         self.sim.physics_material = self.scene.terrain.physics_material
         self.sim.physx.gpu_max_rigid_patch_count = 10 * 2**15
+        self.sim.gravity = (0.0, 0.0, -1.62)  # 月球重力加速度 [m/s²]
 
         # update sensor update periods
         self.scene.contact_forces.update_period = self.sim.dt

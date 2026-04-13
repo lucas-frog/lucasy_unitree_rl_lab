@@ -565,7 +565,6 @@ class G1FlatEnvCfg(ManagerBasedRLEnvCfg):
     terminations: TerminationsCfg = TerminationsCfg()
     events: EventCfg = EventCfg()
     curriculum: CurriculumCfg = CurriculumCfg()
-    getup_curriculum = False
 
     def __post_init__(self):
         """Post initialization."""
