@@ -79,7 +79,7 @@ import torch
 import pickle
 from datetime import datetime
 
-from rsl_rl.runners import OnPolicyRunner, AMPOnPolicyRunner, DistillationRunner
+from rsl_rl.runners import OnPolicyRunner, AMPOnPolicyRunner, DistillationRunner, SMPOnPolicyRunner
 
 import isaaclab_tasks  # noqa: F401
 from isaaclab.envs import (
@@ -183,6 +183,9 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     elif "AMP" in args_cli.task:
         print(f"Detected AMP task: {args_cli.task}, using AMPOnPolicyRunner")
         runner = AMPOnPolicyRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)
+    elif "SMP" in args_cli.task or agent_cfg.class_name == "SMPOnPolicyRunner":
+        print(f"Detected SMP task: {args_cli.task}, using SMPOnPolicyRunner")
+        runner = SMPOnPolicyRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)
     elif agent_cfg.class_name == "OnPolicyRunner":
         print(f"Standard task: {args_cli.task}, using OnPolicyRunner")
         runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)
